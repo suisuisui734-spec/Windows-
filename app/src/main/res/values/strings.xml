@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WinCore</string>
+    <string name="nav_containers">Kontainer</string>
+    <string name="nav_apps">Aplikasi</string>
+    <string name="nav_controls">Kontrol</string>
+    <string name="nav_tuning">Performa</string>
+    <string name="cd_create_container">Buat Kontainer Baru</string>
+    <string name="cd_import_exe">Impor File EXE Windows</string>
+    <string name="cd_launch_container">Jalankan Kontainer</string>
+    <string name="cd_back">Kembali</string>
+    <string name="cd_container_settings">Pengaturan Kontainer</string>
+    <string name="cd_delete_container">Hapus Kontainer</string>
+    <string name="cd_hero_banner">Ilustrasi Arsitektur WinCore</string>
+</resources>

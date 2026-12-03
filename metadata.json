@@ -1,0 +1,6 @@
+{
+  "name": "WinCore",
+  "description": "Mobile PC container emulator and Windows x86/x64 runtime tuner with Box64, DXVK/Turnip configuration, PE binary analyzer, and virtual touch controller.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
