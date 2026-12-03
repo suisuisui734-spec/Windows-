@@ -114,6 +114,9 @@ fun WinCoreApp(viewModel: WinCoreViewModel = viewModel()) {
     val containerSizes by viewModel.containerSizes.collectAsStateWithLifecycle()
     val pendingPeAnalysis by viewModel.pendingPeAnalysis.collectAsStateWithLifecycle()
     val isAnalyzingPe by viewModel.isAnalyzingPe.collectAsStateWithLifecycle()
+    val pendingFolderScan by viewModel.pendingFolderScan.collectAsStateWithLifecycle()
+    val isScanningFolder by viewModel.isScanningFolder.collectAsStateWithLifecycle()
+    val folderImportProgress by viewModel.folderImportProgress.collectAsStateWithLifecycle()
     val globalPrefs by viewModel.globalPrefs.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
 
@@ -130,6 +133,18 @@ fun WinCoreApp(viewModel: WinCoreViewModel = viewModel()) {
     ) { uri ->
         if (uri != null) {
             viewModel.analyzeExecutableUri(uri)
+            navController.navigate(AppsRoute) {
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.analyzeGameFolderUri(uri)
             navController.navigate(AppsRoute) {
                 launchSingleTop = true
                 restoreState = true
@@ -314,7 +329,8 @@ fun WinCoreApp(viewModel: WinCoreViewModel = viewModel()) {
                                 },
                                 onCloneContainer = { viewModel.cloneContainer(it) },
                                 onDeleteContainer = { viewModel.deleteContainer(it) },
-                                onImportExe = { exePickerLauncher.launch(arrayOf("*/*")) }
+                                onImportExe = { exePickerLauncher.launch(arrayOf("*/*")) },
+                                onImportFolder = { folderPickerLauncher.launch(null) }
                             )
                         }
 
@@ -324,10 +340,18 @@ fun WinCoreApp(viewModel: WinCoreViewModel = viewModel()) {
                                 containers = containers,
                                 pendingPeAnalysis = pendingPeAnalysis,
                                 isAnalyzingPe = isAnalyzingPe,
+                                pendingFolderScan = pendingFolderScan,
+                                isScanningFolder = isScanningFolder,
+                                folderImportProgress = folderImportProgress,
                                 onPickExecutable = { exePickerLauncher.launch(arrayOf("*/*")) },
+                                onPickGameFolder = { folderPickerLauncher.launch(null) },
                                 onDismissAnalysis = { viewModel.dismissPendingPeAnalysis() },
+                                onDismissFolderScan = { viewModel.dismissFolderScan() },
                                 onRegisterApp = { uri, analysis, containerId, name, copy ->
                                     viewModel.registerAnalyzedApp(uri, analysis, containerId, name, copy)
+                                },
+                                onRegisterGameFolder = { scan, exe, containerId, name ->
+                                    viewModel.registerScannedGameFolder(scan, exe, containerId, name)
                                 },
                                 onLaunchApp = { app ->
                                     viewModel.markLaunched(app.containerId, app.id)

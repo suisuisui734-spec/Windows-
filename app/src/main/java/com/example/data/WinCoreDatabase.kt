@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [ContainerEntity::class, WindowsAppEntity::class, InputProfileEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class WinCoreDatabase : RoomDatabase() {
@@ -25,7 +25,9 @@ abstract class WinCoreDatabase : RoomDatabase() {
                     context.applicationContext,
                     WinCoreDatabase::class.java,
                     "wincore_database.db"
-                ).build().also { INSTANCE = it }
+                ).fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

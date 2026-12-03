@@ -20,8 +20,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -33,7 +35,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,13 +53,17 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.core.CompatibilityTier
 import com.example.core.PeAnalysisResult
+import com.example.core.ScannedTreeFile
+import com.example.core.SteamFolderScanResult
 import com.example.data.ContainerEntity
 import com.example.data.WindowsAppEntity
 import com.example.ui.components.PeReportSummary
 import com.example.ui.components.TelemetryPill
 import com.example.ui.components.WinCoreSectionHeader
 import com.example.ui.components.formatBytes
+import com.example.ui.theme.Amber400
 import com.example.ui.theme.Cyan400
 import com.example.ui.theme.Emerald400
 
@@ -66,9 +74,15 @@ fun AppsScreen(
     containers: List<ContainerEntity>,
     pendingPeAnalysis: Pair<Uri, PeAnalysisResult>?,
     isAnalyzingPe: Boolean,
+    pendingFolderScan: SteamFolderScanResult?,
+    isScanningFolder: Boolean,
+    folderImportProgress: String?,
     onPickExecutable: () -> Unit,
+    onPickGameFolder: () -> Unit,
     onDismissAnalysis: () -> Unit,
+    onDismissFolderScan: () -> Unit,
     onRegisterApp: (Uri, PeAnalysisResult, Long, String, Boolean) -> Unit,
+    onRegisterGameFolder: (SteamFolderScanResult, ScannedTreeFile, Long, String) -> Unit,
     onLaunchApp: (WindowsAppEntity) -> Unit,
     onDeleteApp: (WindowsAppEntity) -> Unit,
     modifier: Modifier = Modifier
@@ -80,7 +94,8 @@ fun AppsScreen(
         else apps.filter {
             it.name.contains(searchQuery, ignoreCase = true) ||
                 it.exeFileName.contains(searchQuery, ignoreCase = true) ||
-                it.graphicsApi.contains(searchQuery, ignoreCase = true)
+                it.graphicsApi.contains(searchQuery, ignoreCase = true) ||
+                it.engineName.contains(searchQuery, ignoreCase = true)
         }
     }
 
@@ -92,6 +107,16 @@ fun AppsScreen(
             containers = containers,
             onDismiss = onDismissAnalysis,
             onConfirm = onRegisterApp
+        )
+    }
+
+    if (pendingFolderScan != null) {
+        SteamFolderImportDialog(
+            scan = pendingFolderScan,
+            containers = containers,
+            importProgress = folderImportProgress,
+            onDismiss = onDismissFolderScan,
+            onConfirm = onRegisterGameFolder
         )
     }
 
@@ -109,13 +134,35 @@ fun AppsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     WinCoreSectionHeader(
-                        title = "Penganalisis & Pustaka .EXE",
-                        subtitle = "Pilih file Windows (.exe, .dll, .bat) untuk inspeksi header PE32/PE32+ & DLL otomatis"
+                        title = "Impor Game PC / Steam & .EXE",
+                        subtitle = "Pilih folder game PC/Steam lengkap (beserta DLL & aset) atau file .EXE tunggal dari perangkat Anda"
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Button(
+                        onClick = onPickGameFolder,
+                        enabled = !isScanningFolder && !isAnalyzingPe && folderImportProgress == null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pick_game_folder_button")
+                    ) {
+                        if (isScanningFolder) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Memindai Folder Game PC...")
+                        } else {
+                            Icon(Icons.Rounded.FolderCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Impor Folder Game PC / Steam")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
                         onClick = onPickExecutable,
-                        enabled = !isAnalyzingPe,
+                        enabled = !isAnalyzingPe && !isScanningFolder,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("pick_exe_button")
@@ -124,14 +171,14 @@ fun AppsScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
+                                color = Cyan400
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Memindai Biner PE...")
                         } else {
                             Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Pilih File Windows (.EXE / .BAT / .DLL)")
+                            Text("Pilih File Tunggal (.EXE / .BAT / .DLL)")
                         }
                     }
                 }
@@ -144,7 +191,7 @@ fun AppsScreen(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                    placeholder = { Text("Cari nama aplikasi, biner, atau DirectX...") },
+                    placeholder = { Text("Cari nama game, engine, .exe, atau DirectX...") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -173,12 +220,12 @@ fun AppsScreen(
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = if (apps.isEmpty()) "Pustaka Aplikasi Masih Kosong" else "Tidak Ada Hasil Cocok",
+                            text = if (apps.isEmpty()) "Pustaka Game Masih Kosong" else "Tidak Ada Hasil Cocok",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Ketuk 'Pilih File Windows' di atas untuk menganalisis file .EXE dari penyimpanan Anda dan mengikatnya ke kontainer.",
+                            text = "Ketuk 'Impor Folder Game PC / Steam' untuk memindai & memasang folder game PC Anda ke Drive C:\\ kontainer.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -213,7 +260,10 @@ fun AppsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            TelemetryPill(label = app.architecture, accentColor = Emerald400)
+                            TelemetryPill(
+                                label = app.architecture,
+                                accentColor = if (app.architecture.contains("32")) Emerald400 else Amber400
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -223,9 +273,16 @@ fun AppsScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             TelemetryPill(label = app.graphicsApi, accentColor = Cyan400)
+                            if (app.engineName.isNotBlank() && app.engineName != app.graphicsApi) {
+                                TelemetryPill(label = app.engineName, accentColor = Amber400)
+                            }
+                            if (app.isSteamPackage) {
+                                val label = if (app.steamAppId.isNotBlank()) "Steam AppID ${app.steamAppId}" else "Steam Package"
+                                TelemetryPill(label = label, accentColor = Cyan400)
+                            }
                             TelemetryPill(label = containerName, accentColor = MaterialTheme.colorScheme.secondary)
-                            if (app.localExePath.isNotBlank()) {
-                                TelemetryPill(label = "Tersalin ke C:\\", accentColor = Emerald400)
+                            if (app.gameDirPath.isNotBlank()) {
+                                TelemetryPill(label = "Folder Terpasang di C:\\", accentColor = Emerald400)
                             }
                         }
 
@@ -267,6 +324,143 @@ fun AppsScreen(
             Spacer(modifier = Modifier.height(72.dp))
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SteamFolderImportDialog(
+    scan: SteamFolderScanResult,
+    containers: List<ContainerEntity>,
+    importProgress: String?,
+    onDismiss: () -> Unit,
+    onConfirm: (SteamFolderScanResult, ScannedTreeFile, Long, String) -> Unit
+) {
+    var displayName by remember(scan.folderName) { mutableStateOf(scan.folderName) }
+    var selectedContainerId by remember { mutableStateOf(containers.firstOrNull()?.id ?: 0L) }
+    var selectedExe by remember(scan.primaryExe) { mutableStateOf(scan.primaryExe) }
+    val isImporting = importProgress != null
+
+    AlertDialog(
+        onDismissRequest = { if (!isImporting) onDismiss() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, tint = Cyan400)
+                Text("Folder Game PC / Steam")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (scan.compatibilityTier == CompatibilityTier.BUILTIN_VM_READY) Emerald400.copy(alpha = 0.5f)
+                        else Amber400.copy(alpha = 0.5f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(scan.folderName, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "${scan.totalFiles} berkas • ${formatBytes(scan.totalSizeBytes)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TelemetryPill(label = scan.detectedEngine, accentColor = Cyan400)
+                            if (!scan.steamAppId.isNullOrBlank()) {
+                                TelemetryPill(label = "AppID ${scan.steamAppId}", accentColor = Emerald400)
+                            }
+                            scan.primaryPeAnalysis?.let { pe ->
+                                TelemetryPill(
+                                    label = pe.architecture,
+                                    accentColor = if (pe.architecture.contains("32")) Emerald400 else Amber400
+                                )
+                            }
+                            TelemetryPill(
+                                label = if (scan.compatibilityTier == CompatibilityTier.BUILTIN_VM_READY) "Siap VM Bawaan" else "Butuh Box64+DXVK Native",
+                                accentColor = if (scan.compatibilityTier == CompatibilityTier.BUILTIN_VM_READY) Emerald400 else Amber400
+                            )
+                        }
+                        Text(
+                            text = scan.compatibilitySummary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (scan.candidateExes.isNotEmpty()) {
+                    Text("Pilih File Utama (.EXE):", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        scan.candidateExes.take(6).forEach { exe ->
+                            FilterChip(
+                                selected = selectedExe?.relativePath == exe.relativePath,
+                                onClick = { if (!isImporting) selectedExe = exe },
+                                label = { Text(exe.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { if (!isImporting) displayName = it },
+                    label = { Text("Nama Game di Pustaka") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (containers.isNotEmpty()) {
+                    Text("Target Kontainer C:\\:", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        containers.forEach { c ->
+                            FilterChip(
+                                selected = selectedContainerId == c.id,
+                                onClick = { if (!isImporting) selectedContainerId = c.id },
+                                label = { Text(c.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            )
+                        }
+                    }
+                }
+
+                if (isImporting) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        text = importProgress ?: "Menyalin...",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Cyan400,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            val chosenExe = selectedExe
+            Button(
+                enabled = !isImporting && chosenExe != null && selectedContainerId > 0L,
+                onClick = {
+                    if (chosenExe != null) {
+                        onConfirm(scan, chosenExe, selectedContainerId, displayName)
+                    }
+                }
+            ) {
+                Text(if (isImporting) "Menyalin..." else "Pasang ke Kontainer")
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isImporting, onClick = onDismiss) {
+                Text("Batal")
+            }
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

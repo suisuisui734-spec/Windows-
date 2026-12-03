@@ -35,7 +35,9 @@ object WinePrefixManager {
                 File(driveC, "windows/syswow64"),
                 File(driveC, "Program Files/WinCore"),
                 File(driveC, "Program Files/Imported"),
+                File(driveC, "Program Files/Games"),
                 File(driveC, "Program Files (x86)"),
+                File(driveC, "Program Files (x86)/Steam/steamapps/common"),
                 File(driveC, "users/xuser/Desktop"),
                 File(driveC, "users/xuser/Documents"),
                 File(driveC, "users/xuser/AppData/Local")
@@ -51,6 +53,15 @@ object WinePrefixManager {
             // Write Wine user.reg & system.reg snapshots
             File(base, "user.reg").writeText(buildUserRegistry(container))
             File(base, "system.reg").writeText(buildSystemRegistry(container))
+
+            // Write genuine compiled x86-32 PE32 games into C:\Program Files\Games\
+            val gamesDir = File(driveC, "Program Files/Games")
+            com.example.emu.BundledPcGames.allGames.forEach { spec ->
+                val exeFile = File(gamesDir, spec.fileName)
+                if (!exeFile.exists()) {
+                    exeFile.writeBytes(spec.builder())
+                }
+            }
 
             // Seed a diagnostic batch script in C:\Program Files\WinCore\diag.bat if absent
             val diagBat = File(driveC, "Program Files/WinCore/diag.bat")
@@ -93,6 +104,80 @@ object WinePrefixManager {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    data class FolderImportResult(
+        val gameDirPath: String,
+        val exeLocalPath: String,
+        val copiedFilesCount: Int,
+        val copiedBytes: Long
+    )
+
+    suspend fun importGameFolderToContainer(
+        context: Context,
+        containerId: Long,
+        scanResult: SteamFolderScanResult,
+        selectedExeRelativePath: String,
+        maxTotalCopyBytes: Long = 512L * 1024L * 1024L,
+        onProgress: (copiedCount: Int, totalCount: Int, currentName: String) -> Unit = { _, _, _ -> }
+    ): FolderImportResult = withContext(Dispatchers.IO) {
+        val safeFolder = scanResult.folderName.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { "SteamGame" }
+        val steamCommonDir = File(driveCDir(context, containerId), "Program Files (x86)/Steam/steamapps/common")
+        val targetGameDir = File(steamCommonDir, safeFolder)
+        if (!targetGameDir.exists()) targetGameDir.mkdirs()
+
+        var copiedCount = 0
+        var copiedBytes = 0L
+        val totalFiles = scanResult.allFiles.size
+
+        // Prioritize selected .exe, .dll, config/text, and smaller data files first
+        val sortedFiles = scanResult.allFiles.sortedWith(
+            compareBy<ScannedTreeFile> { file ->
+                val low = file.name.lowercase()
+                when {
+                    file.relativePath == selectedExeRelativePath -> 0
+                    low.endsWith(".dll") || low == "steam_appid.txt" -> 1
+                    low.endsWith(".exe") || low.endsWith(".ini") || low.endsWith(".cfg") || low.endsWith(".json") -> 2
+                    else -> 3
+                }
+            }.thenBy { it.sizeBytes }
+        )
+
+        val resolver = context.contentResolver
+        for (entry in sortedFiles) {
+            val cleanRel = entry.relativePath.trim('/').replace("..", "")
+            if (cleanRel.isEmpty()) continue
+            val isCritical = entry.relativePath == selectedExeRelativePath ||
+                entry.name.endsWith(".dll", true) ||
+                entry.name.equals("steam_appid.txt", true)
+
+            if (!isCritical && copiedBytes + entry.sizeBytes > maxTotalCopyBytes) {
+                continue
+            }
+
+            val destFile = File(targetGameDir, cleanRel)
+            destFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            try {
+                resolver.openInputStream(entry.documentUri)?.use { input ->
+                    destFile.outputStream().use { output ->
+                        val n = input.copyTo(output, bufferSize = 32768)
+                        copiedBytes += n
+                    }
+                }
+                copiedCount++
+                onProgress(copiedCount, totalFiles, entry.name)
+            } catch (_: Throwable) {
+            }
+        }
+
+        val exeRelClean = selectedExeRelativePath.trim('/').replace("..", "")
+        val localExe = File(targetGameDir, exeRelClean).absolutePath
+        FolderImportResult(
+            gameDirPath = targetGameDir.absolutePath,
+            exeLocalPath = localExe,
+            copiedFilesCount = copiedCount,
+            copiedBytes = copiedBytes
+        )
     }
 
     suspend fun getContainerDiskUsageBytes(context: Context, containerId: Long): Long =

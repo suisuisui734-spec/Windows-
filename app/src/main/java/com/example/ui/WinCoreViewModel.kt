@@ -4,12 +4,16 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import android.content.Intent
 import com.example.core.AppPreferences
 import com.example.core.GlobalEmulatorPrefs
 import com.example.core.HardwareProbe
 import com.example.core.HardwareTelemetry
 import com.example.core.PeAnalysisResult
 import com.example.core.PeBinaryParser
+import com.example.core.ScannedTreeFile
+import com.example.core.SteamFolderScanResult
+import com.example.core.SteamGameScanner
 import com.example.core.WinePrefixManager
 import com.example.data.ContainerEntity
 import com.example.data.InputProfileEntity
@@ -57,6 +61,15 @@ class WinCoreViewModel(application: Application) : AndroidViewModel(application)
 
     private val _isAnalyzingPe = MutableStateFlow(false)
     val isAnalyzingPe: StateFlow<Boolean> = _isAnalyzingPe.asStateFlow()
+
+    private val _pendingFolderScan = MutableStateFlow<SteamFolderScanResult?>(null)
+    val pendingFolderScan: StateFlow<SteamFolderScanResult?> = _pendingFolderScan.asStateFlow()
+
+    private val _isScanningFolder = MutableStateFlow(false)
+    val isScanningFolder: StateFlow<Boolean> = _isScanningFolder.asStateFlow()
+
+    private val _folderImportProgress = MutableStateFlow<String?>(null)
+    val folderImportProgress: StateFlow<String?> = _folderImportProgress.asStateFlow()
 
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -161,6 +174,86 @@ class WinCoreViewModel(application: Application) : AndroidViewModel(application)
         _pendingPeAnalysis.value = null
     }
 
+    fun analyzeGameFolderUri(uri: Uri) {
+        viewModelScope.launch {
+            _isScanningFolder.value = true
+            try {
+                try {
+                    appContext.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Throwable) {
+                }
+                val scan = SteamGameScanner.scanFolder(appContext, uri)
+                _pendingFolderScan.value = scan
+            } catch (t: Throwable) {
+                _snackbarMessage.value = "Gagal memindai folder game: ${t.localizedMessage ?: "Error I/O"}"
+            } finally {
+                _isScanningFolder.value = false
+            }
+        }
+    }
+
+    fun dismissFolderScan() {
+        _pendingFolderScan.value = null
+    }
+
+    fun registerScannedGameFolder(
+        scanResult: SteamFolderScanResult,
+        selectedExe: ScannedTreeFile,
+        containerId: Long,
+        displayName: String
+    ) {
+        viewModelScope.launch {
+            _folderImportProgress.value = "Menyiapkan folder game..."
+            try {
+                val imported = WinePrefixManager.importGameFolderToContainer(
+                    context = appContext,
+                    containerId = containerId,
+                    scanResult = scanResult,
+                    selectedExeRelativePath = selectedExe.relativePath,
+                    onProgress = { copied, total, name ->
+                        _folderImportProgress.value = "Menyalin ($copied/$total): $name"
+                    }
+                )
+                val analyzedPe = WinePrefixManager.let {
+                    SteamGameScanner.analyzeLocalGameDirectory(
+                        java.io.File(imported.gameDirPath),
+                        selectedExe.relativePath
+                    )
+                } ?: scanResult.primaryPeAnalysis
+
+                val entity = WindowsAppEntity(
+                    containerId = containerId,
+                    name = displayName.ifBlank { scanResult.folderName },
+                    exeFileName = selectedExe.name,
+                    sourceUri = selectedExe.documentUri.toString(),
+                    localExePath = imported.exeLocalPath,
+                    gameDirPath = imported.gameDirPath,
+                    steamAppId = scanResult.steamAppId ?: "",
+                    engineName = scanResult.detectedEngine,
+                    isSteamPackage = scanResult.hasSteamApi || !scanResult.steamAppId.isNullOrBlank(),
+                    architecture = analyzedPe?.architecture ?: "Unknown",
+                    subsystem = analyzedPe?.subsystem ?: "Windows GUI",
+                    graphicsApi = analyzedPe?.detectedGraphicsApi ?: scanResult.detectedEngine,
+                    importedDllsCsv = analyzedPe?.importedDlls?.take(16)?.joinToString(",") ?: "",
+                    fileSizeBytes = scanResult.totalSizeBytes.coerceAtLeast(imported.copiedBytes),
+                    recommendedPreset = analyzedPe?.recommendedPreset ?: "Performance",
+                    notes = scanResult.compatibilitySummary
+                )
+                repository.addWindowsApp(entity)
+                refreshContainerSizes()
+                _pendingFolderScan.value = null
+                _snackbarMessage.value = "'${entity.name}' (${imported.copiedFilesCount} file) dipasang ke C:\\Steam\\..."
+            } catch (t: Throwable) {
+                _snackbarMessage.value = "Gagal mengimpor folder: ${t.localizedMessage ?: "Error"}"
+            } finally {
+                _folderImportProgress.value = null
+            }
+        }
+    }
+
     fun registerAnalyzedApp(
         uri: Uri,
         analysis: PeAnalysisResult,
@@ -180,12 +273,17 @@ class WinCoreViewModel(application: Application) : AndroidViewModel(application)
                 ""
             }
 
+            val gameDir = if (localPath.isNotBlank()) java.io.File(localPath).parent ?: "" else ""
             val entity = WindowsAppEntity(
                 containerId = containerId,
                 name = displayName.ifBlank { analysis.fileName.substringBeforeLast('.') },
                 exeFileName = analysis.fileName,
                 sourceUri = uri.toString(),
                 localExePath = localPath,
+                gameDirPath = gameDir,
+                steamAppId = "",
+                engineName = analysis.detectedGraphicsApi,
+                isSteamPackage = analysis.importedDlls.any { it.contains("steam_api", ignoreCase = true) },
                 architecture = analysis.architecture,
                 subsystem = analysis.subsystem,
                 graphicsApi = analysis.detectedGraphicsApi,

@@ -88,6 +88,35 @@ class WinCoreRepository(
             )
             val id2 = containerDao.insert(desktopContainer)
             WinePrefixManager.ensureAndSyncPrefix(context, desktopContainer.copy(id = id2))
+
+            // Register bundled playable x86-32 PE32 games from C:\Program Files\Games\
+            val gamesDir = java.io.File(WinePrefixManager.driveCDir(context, id1), "Program Files/Games")
+            com.example.emu.BundledPcGames.allGames.forEach { spec ->
+                val exeFile = java.io.File(gamesDir, spec.fileName)
+                if (exeFile.exists()) {
+                    val analysis = com.example.core.PeBinaryParser.parseBytes(
+                        fileName = spec.fileName,
+                        totalSize = exeFile.length(),
+                        bytes = exeFile.readBytes()
+                    )
+                    appDao.insert(
+                        WindowsAppEntity(
+                            containerId = id1,
+                            name = spec.title,
+                            exeFileName = spec.fileName,
+                            sourceUri = "",
+                            localExePath = exeFile.absolutePath,
+                            architecture = analysis.architecture,
+                            subsystem = analysis.subsystem,
+                            graphicsApi = analysis.detectedGraphicsApi,
+                            importedDllsCsv = analysis.importedDlls.joinToString(","),
+                            fileSizeBytes = exeFile.length(),
+                            recommendedPreset = analysis.recommendedPreset,
+                            notes = "${spec.genre} — ${spec.controlsHint}"
+                        )
+                    )
+                }
+            }
         }
     }
 

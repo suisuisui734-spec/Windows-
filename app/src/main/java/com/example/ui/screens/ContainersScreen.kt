@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.FolderCopy
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SettingsSuggest
@@ -77,6 +78,7 @@ fun ContainersScreen(
     onCloneContainer: (ContainerEntity) -> Unit,
     onDeleteContainer: (ContainerEntity) -> Unit,
     onImportExe: () -> Unit,
+    onImportFolder: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -89,7 +91,8 @@ fun ContainersScreen(
                 telemetry = telemetry,
                 containerCount = containers.size,
                 onCreateContainer = onCreateContainer,
-                onImportExe = onImportExe
+                onImportExe = onImportExe,
+                onImportFolder = onImportFolder
             )
         }
 
@@ -175,7 +178,8 @@ private fun HeroRigCard(
     telemetry: HardwareTelemetry?,
     containerCount: Int,
     onCreateContainer: () -> Unit,
-    onImportExe: () -> Unit
+    onImportExe: () -> Unit,
+    onImportFolder: () -> Unit
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -268,6 +272,20 @@ private fun HeroRigCard(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
+                        onClick = onImportFolder,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("hero_import_folder_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FolderCopy,
+                            contentDescription = "Impor Folder Game PC",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Folder Game", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
                         onClick = onImportExe,
                         modifier = Modifier
                             .weight(1f)
@@ -279,21 +297,7 @@ private fun HeroRigCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Impor .EXE", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    OutlinedButton(
-                        onClick = onCreateContainer,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("hero_new_container_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SettingsSuggest,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Kontainer Baru", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("File .EXE", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
